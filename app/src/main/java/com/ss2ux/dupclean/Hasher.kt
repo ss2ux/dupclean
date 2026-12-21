@@ -7,11 +7,14 @@ import java.security.MessageDigest
 
 /**
  * SHA-256 해시.
- * - 전체 파일 해시가 기본
- * - 크기가 큰 파일을 위해 앞부분만 먼저 보는 partial 도 제공 (후보 축소용)
+ * - 버퍼를 크게 잡아 I/O 횟수를 줄인다
+ * - 16진 변환은 룩업 테이블로 빠르게
  */
 object Hasher {
-    private const val BUF = 64 * 1024
+    /** 스토리지 읽기 단위. 64KB 보다 큰 편이 대용량에서 유리한 경우가 많음 */
+    private const val BUF = 256 * 1024
+
+    private val HEX = "0123456789abcdef".toCharArray()
 
     fun sha256(input: InputStream, limitBytes: Long = -1L): String {
         val md = MessageDigest.getInstance("SHA-256")
@@ -24,7 +27,7 @@ object Hasher {
             md.update(buf, 0, n)
             remaining -= n
         }
-        return md.digest().joinToString("") { "%02x".format(it) }
+        return toHex(md.digest())
     }
 
     fun sha256(resolver: ContentResolver, uri: Uri, limitBytes: Long = -1L): String? {
@@ -35,7 +38,17 @@ object Hasher {
         }
     }
 
-    /** 사람이 읽기 쉬운 용량 표기 */
+    private fun toHex(bytes: ByteArray): String {
+        val out = CharArray(bytes.size * 2)
+        var i = 0
+        for (b in bytes) {
+            val v = b.toInt() and 0xff
+            out[i++] = HEX[v ushr 4]
+            out[i++] = HEX[v and 0x0f]
+        }
+        return String(out)
+    }
+
     fun formatSize(bytes: Long): String {
         if (bytes < 1024) return "${bytes}B"
         val kb = bytes / 1024.0
